@@ -23,6 +23,10 @@ final class AppearanceSettingsViewController: ViewController {
     private let tintValueLabel: NSTextField = NSTextField(labelWithString: "")
     private var themeFooterLabel: NSTextField?
     private var tintRowView: SettingsRowView?
+    /// True while a pointer or finger drags the tint slider. The drag tracks once when tracking ends.
+    private var isTrackingTintSlider: Bool = false
+    /// A step waiting to track. A drag's first action arrives just before tracking begins, which cancels it.
+    private var hasPendingTintTrack: Bool = false
     
     private static let tintTickMarkCount: Int = 11
     private static let tintSliderWidth: CGFloat = 180.0
@@ -70,6 +74,8 @@ final class AppearanceSettingsViewController: ViewController {
         tintSlider.isContinuous = true
         tintSlider.target = self
         tintSlider.action = #selector(tintChanged)
+        tintSlider.addTarget(self, action: #selector(tintTrackingBegan), for: NSControl.Events.trackingBegan)
+        tintSlider.addTarget(self, action: #selector(tintTrackingEnded), for: [NSControl.Events.trackingEndedInside, NSControl.Events.trackingEndedOutside, NSControl.Events.trackingCancelled])
         
         tintValueLabel.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         tintValueLabel.textColor = NSColor.secondaryLabelColor
@@ -154,17 +160,41 @@ final class AppearanceSettingsViewController: ViewController {
         reload()
     }
     
-    /// Applies every step while dragging so the glass changes live, and tracks the change once when the press ends.
-    /// - Note: Keyboard and VoiceOver changes have no mouse event, so each one tracks.
+    /// Applies every step while dragging so the glass changes live, and tracks the change once when the drag ends.
     @objc private func tintChanged() {
         AppThemeManager.shared.setGlassTintAmount(tintSlider.doubleValue)
         reloadTintValueLabel()
+        trackTintStepIfNotTracking()
+    }
+    
+    /// Keyboard and VoiceOver steps never track, so each one is tracked on its own.
+    private func trackTintStepIfNotTracking() {
+        guard isTrackingTintSlider == false, hasPendingTintTrack == false else { return }
         
-        let eventType: NSEvent.EventType? = NSApplication.shared.currentEvent?.type
+        hasPendingTintTrack = true
         
-        if eventType != .leftMouseDown && eventType != .leftMouseDragged {
-            trackAction("appearance_GlassTint")
+        DispatchQueue.main.async { [weak self] in
+            guard
+                let strongSelf: AppearanceSettingsViewController = self,
+                strongSelf.hasPendingTintTrack
+            else { return }
+            
+            strongSelf.hasPendingTintTrack = false
+            strongSelf.trackAction("appearance_GlassTint")
         }
+    }
+    
+    @objc private func tintTrackingBegan() {
+        isTrackingTintSlider = true
+        hasPendingTintTrack = false
+    }
+    
+    /// A cancelled drag still tracks, since the slider keeps the value it reached.
+    @objc private func tintTrackingEnded() {
+        guard isTrackingTintSlider else { return }
+        
+        isTrackingTintSlider = false
+        trackAction("appearance_GlassTint")
     }
     
     // MARK: - Analytics

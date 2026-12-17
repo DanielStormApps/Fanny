@@ -114,6 +114,7 @@ final class FAQFeedbackView: NSView {
     private func setState(_ newState: State) {
         guard state == .initial else { return }
         state = newState
+        SettingsRowView.addCrossfade(to: self)
         updateAppearance()
         announceFeedbackReceived()
     }
@@ -182,5 +183,7 @@ final class FAQFeedbackView: NSView {
     private func setupAccessibility() {
         thumbsUpButton.setAccessibilityLabel(String(localized: "Yes, helpful", comment: "FAQ feedback: thumbs up accessibility label"))
         thumbsDownButton.setAccessibilityLabel(String(localized: "No, not helpful", comment: "FAQ feedback: thumbs down accessibility label"))
+        thumbsUpButton.toolTip = thumbsUpButton.accessibilityLabel()
+        thumbsDownButton.toolTip = thumbsDownButton.accessibilityLabel()
     }
 }

@@ -75,8 +75,6 @@ final class PrivacySettingsViewController: ViewController {
         let buttonStackView: NSStackView = NSStackView(views: [showInFinderButton, deleteButton])
         buttonStackView.orientation = .horizontal
         buttonStackView.spacing = PrivacySettingsViewController.buttonSpacing
-        // Keeps the buttons at the trailing edge, instead of the stack widening toward the title.
-        buttonStackView.setHuggingPriority(.required, for: .horizontal)
         
         let logFilesRow: SettingsRowView = SettingsRowView(title: String(localized: "Log Files", comment: "Settings, Privacy: row title above how much space the saved log files take up."), subtitle: PrivacySettingsViewController.sizeText(byteCount: 0), control: buttonStackView)
         logsGroup.addRow(logFilesRow)

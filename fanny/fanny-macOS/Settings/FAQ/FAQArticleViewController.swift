@@ -86,6 +86,7 @@ final class FAQArticleViewController: ViewController {
         backButton.keyEquivalent = "["
         backButton.keyEquivalentModifierMask = .command
         backButton.setAccessibilityLabel(String(localized: "Back", comment: "FAQ article: accessibility label of the button that returns to the list."))
+        backButton.toolTip = backButton.accessibilityLabel()
         
         containerView.addSubview(backButton)
         backButton.autoPinEdge(toSuperviewEdge: .top)
