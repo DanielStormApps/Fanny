@@ -24,7 +24,7 @@ final class FloatingWindowPreviewView: NSView {
     private static let minimumHeight: CGFloat = 120.0
     private static let verticalPadding: CGFloat = 24.0
     /// Large enough to stay sharp across the Settings window, small enough to decode quickly.
-    private static let maximumDesktopImagePixelSize: Int = 1600
+    private static let maximumDesktopImagePixelSize: Int = 2400
     /// This macOS version's default wallpaper, for desktops the app cannot read, such as an Aerial or a photo in a protected folder.
     private static let defaultDesktopImageURL: URL = URL(fileURLWithPath: "/System/Library/CoreServices/DefaultDesktop.heic")
     

@@ -50,7 +50,7 @@ final class DeveloperMenuWindowController: NSWindowController {
         window.toolbarStyle = .unified
         window.title = DeveloperMenuWindowController.windowTitle
         window.contentMinSize = SettingsWindowController.minimumContentSize
-        window.setContentSize(SettingsWindowController.defaultContentSize)
+        window.setContentSize(SettingsWindowController.fittingContentSize)
         window.standardWindowButton(.zoomButton)?.isEnabled = false
         window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
         

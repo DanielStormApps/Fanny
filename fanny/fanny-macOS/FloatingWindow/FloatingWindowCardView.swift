@@ -268,6 +268,14 @@ final class FloatingWindowCardView: NSView {
     
     /// A press that moves still drags the window, so the whole window can be grabbed. A press that stays put clicks.
     override func mouseDown(with event: NSEvent) {
+        // A Control-click opens the floating window's menu, like a right-click, instead of clicking.
+        guard event.modifierFlags.contains(.control) == false else {
+            if let contextMenu: NSMenu = window?.contentView?.menu(for: event) {
+                NSMenu.popUpContextMenu(contextMenu, with: event, for: self)
+            }
+            return
+        }
+        
         guard
             let onClick: () -> Void = onClick,
             let window: NSWindow = window
@@ -279,10 +287,14 @@ final class FloatingWindowCardView: NSView {
         let startLocation: CGPoint = event.locationInWindow
         var isTracking: Bool = true
         
-        while isTracking, let nextEvent: NSEvent = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+        while isTracking, let nextEvent: NSEvent = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .mouseCancelled]) {
             let location: CGPoint = nextEvent.locationInWindow
             
-            if nextEvent.type == .leftMouseUp {
+            // The system can cancel a touch press, such as when a second finger lands. It ends without a click.
+            if nextEvent.type == .mouseCancelled {
+                isTracking = false
+            }
+            else if nextEvent.type == .leftMouseUp {
                 isTracking = false
                 
                 if bounds.contains(convert(location, from: nil)) {

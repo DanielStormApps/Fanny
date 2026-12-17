@@ -25,8 +25,20 @@ final class SettingsRowView: NSView {
     private static let infoButtonSpacing: CGFloat = 4.0
     private static let iconSize: CGFloat = 44.0
     private static let iconSpacing: CGFloat = 10.0
-    /// A quick crossfade for a changed subtitle, button title, or spinner, so a status change is not jarring.
-    static let subtitleTransitionDuration: TimeInterval = 0.12
+    /// How long a Settings crossfade or section fade takes, quick so a change is never jarring.
+    static let crossfadeDuration: TimeInterval = 0.12
+    
+    // MARK: - Transitions
+    /// Crossfades whatever changes in the view during this run loop pass. Does nothing off screen or when Reduce Motion is on.
+    static func addCrossfade(to view: NSView) {
+        guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == false && view.window != nil else { return }
+        view.wantsLayer = true
+        
+        let transition: CATransition = CATransition()
+        transition.type = CATransitionType.fade
+        transition.duration = SettingsRowView.crossfadeDuration
+        view.layer?.add(transition, forKey: "crossfade")
+    }
     
     // MARK: - Init
     init(title: String, subtitle: String? = nil, icon: NSImage? = nil, control: NSView? = nil, infoButton: NSButton? = nil) {
@@ -105,6 +117,8 @@ final class SettingsRowView: NSView {
             
             control.setContentHuggingPriority(.required, for: .horizontal)
             control.setContentCompressionResistancePriority(.required, for: .horizontal)
+            // A stack view hugs through its own priority, so a wide row would otherwise stretch it away from the trailing edge.
+            (control as? NSStackView)?.setHuggingPriority(NSLayoutConstraint.Priority.required, for: .horizontal)
             addSubview(control)
             control.autoPinEdge(toSuperviewEdge: .trailing, withInset: SettingsRowView.horizontalInset)
             control.autoAlignAxis(toSuperviewAxis: .horizontal)
@@ -138,7 +152,7 @@ final class SettingsRowView: NSView {
             subtitleLabel.wantsLayer = true
             let transition: CATransition = CATransition()
             transition.type = .fade
-            transition.duration = SettingsRowView.subtitleTransitionDuration
+            transition.duration = SettingsRowView.crossfadeDuration
             subtitleLabel.layer?.add(transition, forKey: "subtitleCrossfade")
         }
         

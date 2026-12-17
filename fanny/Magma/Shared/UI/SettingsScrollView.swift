@@ -9,12 +9,21 @@
 import Cocoa
 import PureLayout
 
-/// A scroll view that holds a vertical stack of settings groups at a fixed content width.
+/// A scroll view that holds a vertical stack of settings groups, as wide as the window allows within a minimum and maximum width.
 final class SettingsScrollView: NSScrollView {
     
     private let stackView: NSStackView = NSStackView()
+    /// Whether each section was last asked to be hidden, keyed by the section view.
+    private var sectionHiddenTargets: [ObjectIdentifier: Bool] = [:]
+    /// Bumped on every request, so a finished step of an older animation doesn't undo a newer one.
+    private var sectionAnimationGenerations: [ObjectIdentifier: Int] = [:]
     
-    private static let contentWidth: CGFloat = 460.0
+    /// The narrowest the content gets, like System Settings.
+    private static let minimumContentWidth: CGFloat = 460.0
+    /// The content grows with the window up to this width, so a wide window isn't mostly empty margin.
+    /// - Note: Fits a full-width window on a 1408 pt laptop screen beside the sidebar, rounded down to the nearest 100 pt.
+    private static let maximumContentWidth: CGFloat = 1100.0
+    private static let horizontalInset: CGFloat = 20.0
     
     private static let verticalInset: CGFloat = 20.0
     private static let sectionSpacing: CGFloat = 20.0
@@ -53,7 +62,13 @@ final class SettingsScrollView: NSScrollView {
         stackView.autoPinEdge(toSuperviewEdge: .top, withInset: SettingsScrollView.verticalInset)
         stackView.autoPinEdge(toSuperviewEdge: .bottom, withInset: SettingsScrollView.verticalInset)
         stackView.autoAlignAxis(toSuperviewAxis: .vertical)
-        stackView.autoSetDimension(.width, toSize: SettingsScrollView.contentWidth)
+        stackView.autoSetDimension(.width, toSize: SettingsScrollView.minimumContentWidth, relation: .greaterThanOrEqual)
+        stackView.autoSetDimension(.width, toSize: SettingsScrollView.maximumContentWidth, relation: .lessThanOrEqual)
+        
+        // Fill the window, inside the margins, as far as the maximum allows.
+        NSLayoutConstraint.autoSetPriority(NSLayoutConstraint.Priority.defaultHigh) {
+            stackView.autoMatch(.width, to: .width, of: documentView, withOffset: -SettingsScrollView.horizontalInset * 2.0)
+        }
     }
     
     // MARK: - Groups
@@ -100,9 +115,80 @@ final class SettingsScrollView: NSScrollView {
         return footerLabel
     }
     
-    /// Hides a group added with `addGroup` together with its header and footnote.
-    func setGroupHidden(_ group: NSView, hidden: Bool) {
-        group.superview?.isHidden = hidden
+    /// Hides a group added with `addGroup` together with its header and footnote, optionally fading it while the groups below slide into place.
+    func setGroupHidden(_ group: NSView, hidden: Bool, animated: Bool = false) {
+        guard let section: NSView = group.superview else { return }
+        
+        let key: ObjectIdentifier = ObjectIdentifier(section)
+        // Compare with the last request rather than the view, which lags behind while an animation is still running.
+        guard (sectionHiddenTargets[key] ?? section.isHidden) != hidden else { return }
+        
+        sectionHiddenTargets[key] = hidden
+        let generation: Int = (sectionAnimationGenerations[key] ?? 0) + 1
+        sectionAnimationGenerations[key] = generation
+        
+        guard animated && window != nil && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == false else {
+            // A zero-length animation cancels any fade still running, so the section comes back fully opaque.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.0
+                section.animator().alphaValue = 1.0
+            }
+            section.alphaValue = 1.0
+            section.isHidden = hidden
+            return
+        }
+        
+        let duration: TimeInterval = SettingsRowView.crossfadeDuration
+        let isCurrent: () -> Bool = { [weak self] in
+            return self?.sectionAnimationGenerations[key] == generation
+        }
+        
+        if hidden {
+            // Fade out first, then close the gap, so the section never overlaps the groups sliding up.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                section.animator().alphaValue = 0.0
+            } completionHandler: {
+                guard isCurrent() else { return }
+                
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = duration
+                    context.allowsImplicitAnimation = true
+                    section.isHidden = true
+                    self.layoutSubtreeIfNeeded()
+                } completionHandler: {
+                    guard isCurrent() else { return }
+                    section.alphaValue = 1.0
+                }
+            }
+        }
+        else if section.isHidden == false {
+            // Still fading out, so fade straight back in rather than snapping to clear first.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                section.animator().alphaValue = 1.0
+            }
+        }
+        else {
+            // Open the gap first, then fade the section into it.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.0
+                section.animator().alphaValue = 0.0
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                context.allowsImplicitAnimation = true
+                section.isHidden = false
+                self.layoutSubtreeIfNeeded()
+            } completionHandler: {
+                guard isCurrent() else { return }
+                
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = duration
+                    section.animator().alphaValue = 1.0
+                }
+            }
+        }
     }
     
     // MARK: - Helpers
