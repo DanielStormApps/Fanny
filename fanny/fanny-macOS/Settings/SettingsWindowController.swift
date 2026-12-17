@@ -17,6 +17,21 @@ final class SettingsWindowController: NSWindowController {
     static let defaultContentSize: CGSize = CGSize(width: 740.0, height: 800.0)
     static let minimumContentSize: CGSize = CGSize(width: 700.0, height: 360.0)
     
+    /// The default size, shrunk on a smaller screen so no edge is pushed off screen.
+    static var fittingContentSize: CGSize {
+        let visibleSize: CGSize = NSScreen.main?.visibleFrame.size ?? SettingsWindowController.defaultContentSize
+        return SettingsWindowController.fittingContentSize(for: visibleSize)
+    }
+    
+    /// The default size, shrunk to fit a screen area of this size, rounded down to the nearest 100 pt and never below the minimum.
+    static func fittingContentSize(for visibleSize: CGSize) -> CGSize {
+        let fittingWidth: CGFloat = max((visibleSize.width / 100.0).rounded(.down) * 100.0, SettingsWindowController.minimumContentSize.width)
+        let fittingHeight: CGFloat = max((visibleSize.height / 100.0).rounded(.down) * 100.0, SettingsWindowController.minimumContentSize.height)
+        let width: CGFloat = min(SettingsWindowController.defaultContentSize.width, fittingWidth)
+        let height: CGFloat = min(SettingsWindowController.defaultContentSize.height, fittingHeight)
+        return CGSize(width: width, height: height)
+    }
+    
     // MARK: - Init
     static let shared: SettingsWindowController = SettingsWindowController()
     
@@ -59,7 +74,7 @@ final class SettingsWindowController: NSWindowController {
         window.toolbarStyle = .unified
         window.title = splitViewController.currentPane.title
         window.contentMinSize = SettingsWindowController.minimumContentSize
-        window.setContentSize(SettingsWindowController.defaultContentSize)
+        window.setContentSize(SettingsWindowController.fittingContentSize)
         window.standardWindowButton(.zoomButton)?.isEnabled = false
         window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
         

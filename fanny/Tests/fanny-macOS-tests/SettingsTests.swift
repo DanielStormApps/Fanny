@@ -123,6 +123,35 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(group.superview?.isHidden, false)
     }
     
+    func testScrollViewHidesGroupAtOnceWithoutAWindow() {
+        let scrollView: SettingsScrollView = SettingsScrollView()
+        let group: SettingsGroupView = SettingsGroupView()
+        scrollView.addGroup(group, header: "Header")
+        
+        scrollView.setGroupHidden(group, hidden: true, animated: true)
+        XCTAssertEqual(group.superview?.isHidden, true)
+        
+        group.superview?.alphaValue = 0.3
+        scrollView.setGroupHidden(group, hidden: false, animated: true)
+        XCTAssertEqual(group.superview?.isHidden, false)
+        XCTAssertEqual(group.superview?.alphaValue, 1.0)
+    }
+    
+    func testFittingContentSizeKeepsTheDefaultOnALargeScreen() {
+        let size: CGSize = SettingsWindowController.fittingContentSize(for: CGSize(width: 2560.0, height: 1410.0))
+        XCTAssertEqual(size, SettingsWindowController.defaultContentSize)
+    }
+    
+    func testFittingContentSizeShrinksToASmallScreen() {
+        let size: CGSize = SettingsWindowController.fittingContentSize(for: CGSize(width: 1280.0, height: 775.0))
+        XCTAssertEqual(size, CGSize(width: SettingsWindowController.defaultContentSize.width, height: 700.0))
+    }
+    
+    func testFittingContentSizeNeverGoesBelowTheMinimum() {
+        let size: CGSize = SettingsWindowController.fittingContentSize(for: CGSize(width: 600.0, height: 300.0))
+        XCTAssertEqual(size, SettingsWindowController.minimumContentSize)
+    }
+    
     // MARK: - Positive Promo
     func testPositiveWaitsForOneCalendarDay() {
         var calendar: Calendar = Calendar(identifier: .gregorian)

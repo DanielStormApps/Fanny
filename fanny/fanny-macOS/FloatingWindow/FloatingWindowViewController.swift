@@ -20,7 +20,7 @@ final class FloatingWindowViewController: ViewController {
     private let emptyLabel: NSTextField = NSTextField(labelWithString: FloatingWindowContent.emptyText)
     /// Holds the cards while they glide to a new layout, measured from the top left corner so their frames stay put as the window resizes below them.
     private let relayoutOverlayView: FlippedView = FlippedView()
-    private let closeHitView: NSView = NSView()
+    private let closeHitView: RevealHitView = RevealHitView()
     private let closeGlassView: NSGlassEffectView = NSGlassEffectView()
     private let closeButton: HoverGrowButton = HoverGrowButton()
     /// A preview in Settings shows the live readings but never reacts to the pointer.
@@ -76,7 +76,7 @@ final class FloatingWindowViewController: ViewController {
     
     // MARK: - View Cycle
     override func loadView() {
-        view = NSView(frame: CGRect(origin: CGPoint.zero, size: CGSize(width: 120.0, height: 60.0)))
+        view = ContextMenuView(frame: CGRect(origin: CGPoint.zero, size: CGSize(width: 120.0, height: 60.0)))
     }
     
     override func viewDidLoad() {
@@ -88,6 +88,7 @@ final class FloatingWindowViewController: ViewController {
         setupContent()
         setupCloseButton()
         setupTrackingArea()
+        setupContextMenu()
         update()
     }
     
@@ -173,6 +174,18 @@ final class FloatingWindowViewController: ViewController {
         
         let trackingArea: NSTrackingArea = NSTrackingArea(rect: view.bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
         view.addTrackingArea(trackingArea)
+    }
+    
+    /// A preview in Settings shows no menu.
+    private func setupContextMenu() {
+        guard
+            isPreview == false,
+            let contextMenuView: ContextMenuView = view as? ContextMenuView
+        else { return }
+        
+        contextMenuView.menuProvider = { [weak self] in
+            return self?.contextMenuProvider?()
+        }
     }
     
     // MARK: - Size
@@ -524,18 +537,6 @@ final class FloatingWindowViewController: ViewController {
     }
     
     // MARK: - Mouse
-    override func rightMouseDown(with event: NSEvent) {
-        guard
-            isPreview == false,
-            let contextMenu: NSMenu = contextMenuProvider?()
-        else {
-            super.rightMouseDown(with: event)
-            return
-        }
-        
-        NSMenu.popUpContextMenu(contextMenu, with: event, for: view)
-    }
-    
     override func mouseEntered(with event: NSEvent) {
         setHovering(true)
     }
@@ -547,6 +548,7 @@ final class FloatingWindowViewController: ViewController {
     private func setHovering(_ isHovering: Bool) {
         guard self.isHovering != isHovering else { return }
         self.isHovering = isHovering
+        closeHitView.isRevealed = isHovering
         
         let alphaValue: CGFloat = isHovering ? 1.0 : 0.0
         
@@ -640,6 +642,14 @@ private final class HoverGrowButton: NSButton {
     // MARK: - Mouse
     /// A press that moves drags the window, so the whole window can be grabbed. A press that stays put clicks as usual.
     override func mouseDown(with event: NSEvent) {
+        // A Control-click opens the floating window's menu, like a right-click, instead of clicking.
+        guard event.modifierFlags.contains(.control) == false else {
+            if let contextMenu: NSMenu = window?.contentView?.menu(for: event) {
+                NSMenu.popUpContextMenu(contextMenu, with: event, for: self)
+            }
+            return
+        }
+        
         guard let window: NSWindow = window else {
             super.mouseDown(with: event)
             return
@@ -649,10 +659,15 @@ private final class HoverGrowButton: NSButton {
         var isTracking: Bool = true
         isHighlighted = true
         
-        while isTracking, let nextEvent: NSEvent = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+        while isTracking, let nextEvent: NSEvent = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .mouseCancelled]) {
             let location: CGPoint = nextEvent.locationInWindow
             
-            if nextEvent.type == .leftMouseUp {
+            // The system can cancel a touch press, such as when a second finger lands. It ends without a click.
+            if nextEvent.type == .mouseCancelled {
+                isHighlighted = false
+                isTracking = false
+            }
+            else if nextEvent.type == .leftMouseUp {
                 isHighlighted = false
                 isTracking = false
                 
@@ -689,6 +704,31 @@ private final class HoverGrowButton: NSButton {
             context.allowsImplicitAnimation = true
             targetView.layer?.transform = transform
         }
+    }
+}
+
+// MARK: - RevealHitView
+/// The close badge's area, which only takes clicks and taps while the badge is showing.
+/// - Note: A finger never hovers, so without this a tap on the floating window's corner could close it through the hidden badge.
+private final class RevealHitView: NSView {
+    
+    var isRevealed: Bool = false
+    
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isRevealed else { return nil }
+        
+        return super.hitTest(point)
+    }
+}
+
+// MARK: - ContextMenuView
+/// The floating window's root view, which supplies the context menu for a right-click, Control-click, or touch long press anywhere on it.
+private final class ContextMenuView: NSView {
+    
+    var menuProvider: (() -> NSMenu?)?
+    
+    override func menu(for event: NSEvent) -> NSMenu? {
+        return menuProvider?()
     }
 }
 

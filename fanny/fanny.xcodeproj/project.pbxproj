@@ -1138,6 +1138,7 @@
 				"$(BUILT_PRODUCTS_DIR)/$(EXECUTABLE_PATH)",
 			);
 			name = "Crashlytics DSYM Upload";
+			runOnlyForDeploymentPostprocessing = 1;
 			shellPath = /bin/sh;
 			shellScript = (
 				"# Builds without the private GoogleService-Info.plist have no Crashlytics to upload to.",
@@ -1803,7 +1804,7 @@
 			repositoryURL = "https://github.com/TelemetryDeck/SwiftSDK";
 			requirement = {
 				kind = exactVersion;
-				version = 2.14.2;
+				version = 2.14.3;
 			};
 		};
 		84DA5AE9309E656800C95B3F /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
@@ -1811,7 +1812,7 @@
 			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
 			requirement = {
 				kind = exactVersion;
-				version = 13.2.0;
+				version = 13.3.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

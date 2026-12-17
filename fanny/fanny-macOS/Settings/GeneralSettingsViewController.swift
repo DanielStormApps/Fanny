@@ -125,7 +125,7 @@ final class GeneralSettingsViewController: ViewController {
         let buttonTitle: String = hasUpdate ? GeneralSettingsViewController.downloadTitle : GeneralSettingsViewController.checkNowTitle
         
         if checkNowButton.title != buttonTitle {
-            GeneralSettingsViewController.addCrossfade(to: checkNowButton)
+            SettingsRowView.addCrossfade(to: checkNowButton)
             checkNowButton.title = buttonTitle
             checkNowButton.image = hasUpdate ? NSImage(systemSymbol: .arrowDownCircle, accessibilityDescription: nil) : nil
             checkNowButton.imagePosition = hasUpdate ? .imageLeading : .noImage
@@ -144,7 +144,7 @@ final class GeneralSettingsViewController: ViewController {
     
     /// Fades the spinner in and out at the same quick speed as the status text. Reduce Motion shows and hides it at once.
     private func setCheckProgressVisible(_ isVisible: Bool) {
-        let duration: TimeInterval = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.0 : SettingsRowView.subtitleTransitionDuration
+        let duration: TimeInterval = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.0 : SettingsRowView.crossfadeDuration
         
         if isVisible {
             checkProgressIndicator.alphaValue = 0.0
@@ -158,16 +158,6 @@ final class GeneralSettingsViewController: ViewController {
             guard isVisible == false, self.isShowingCheckProgress == false else { return }
             self.checkProgressIndicator.stopAnimation(nil)
         }
-    }
-    
-    private static func addCrossfade(to view: NSView) {
-        guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == false else { return }
-        view.wantsLayer = true
-        
-        let transition: CATransition = CATransition()
-        transition.type = .fade
-        transition.duration = SettingsRowView.subtitleTransitionDuration
-        view.layer?.add(transition, forKey: "titleCrossfade")
     }
     
     /// A login item waiting for approval still counts as on, because the user already asked for it.
@@ -184,7 +174,8 @@ final class GeneralSettingsViewController: ViewController {
             let approvalHelp: String? = requiresApproval ? GeneralSettingsViewController.approvalSubtitle : nil
             launchAtLoginSwitch.setAccessibilityHelp(approvalHelp)
             
-            if requiresApproval && approvalWasPending == false {
+            // Only announce while Settings is open, since reloads also run when it is closed.
+            if requiresApproval && approvalWasPending == false && launchAtLoginSwitch.window?.isVisible == true {
                 NSAccessibility.post(element: launchAtLoginSwitch, notification: .layoutChanged)
                 NSAccessibility.post(element: launchAtLoginSwitch, notification: .announcementRequested, userInfo: [.announcement: GeneralSettingsViewController.approvalSubtitle, .priority: NSAccessibilityPriorityLevel.high.rawValue])
             }
@@ -192,7 +183,7 @@ final class GeneralSettingsViewController: ViewController {
     }
     
     private func updateWarningGroup() {
-        settingsScrollView.setGroupHidden(warningGroup, hidden: warningGroup.hasVisibleRows == false)
+        settingsScrollView.setGroupHidden(warningGroup, hidden: warningGroup.hasVisibleRows == false, animated: true)
     }
     
     // MARK: - Actions
