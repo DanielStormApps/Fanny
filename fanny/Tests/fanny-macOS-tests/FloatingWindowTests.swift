@@ -27,14 +27,14 @@ final class FloatingWindowTests: XCTestCase {
     func testNewFanJoinsTheOtherFans() {
         var layout: FloatingWindowLayout = FloatingWindowLayout().normalized(fanIDs: [0])
         layout.moveCard(.fan(id: 0), before: .gpu)
-        XCTAssertEqual(layout.normalized(fanIDs: [0, 1]).cards.map({ $0.kind }), [.cpu, .fan(id: 0), .fan(id: 1), .gpu])
+        XCTAssertEqual(layout.normalized(fanIDs: [0, 1]).cards.map({ $0.kind }), [.cpu, .fan(id: 0), .fan(id: 1), .gpu, .internalDisk, .externalDisk])
     }
     
     func testFanCardsForMissingFansAreKeptButNotShown() {
         let layout: FloatingWindowLayout = FloatingWindowLayout().normalized(fanIDs: [0, 1])
-        XCTAssertEqual(layout.cards.count, 4)
-        XCTAssertEqual(layout.cards(fanIDs: [0]).map({ $0.kind }), [.fan(id: 0), .cpu, .gpu])
-        XCTAssertEqual(layout.cards(fanIDs: []).map({ $0.kind }), [.cpu, .gpu])
+        XCTAssertEqual(layout.cards.count, 6)
+        XCTAssertEqual(layout.cards(fanIDs: [0]).map({ $0.kind }), [.fan(id: 0), .cpu, .gpu, .internalDisk, .externalDisk])
+        XCTAssertEqual(layout.cards(fanIDs: []).map({ $0.kind }), [.cpu, .gpu, .internalDisk, .externalDisk])
     }
     
     func testNormalizingDropsDuplicatesAndFillsMissingStatsHidden() {
@@ -42,7 +42,7 @@ final class FloatingWindowTests: XCTestCase {
                                                                                                                FloatingWindowLayout.StatItem(stat: .cpuDie, isVisible: false),
                                                                                                                FloatingWindowLayout.StatItem(stat: .fanSpeed, isVisible: true),])
         let layout: FloatingWindowLayout = FloatingWindowLayout(orientation: .vertical, cards: [card, card]).normalized(fanIDs: [])
-        XCTAssertEqual(layout.cards.map({ $0.kind }), [.cpu, .gpu])
+        XCTAssertEqual(layout.cards.map({ $0.kind }), [.cpu, .gpu, .internalDisk, .externalDisk])
         XCTAssertEqual(layout.cards[0].stats.map({ $0.stat }), [.cpuDie, .cpuTemperature, .cpuAverage, .cpuHottest])
         XCTAssertEqual(layout.cards[0].visibleStats, [.cpuDie])
         XCTAssertEqual(layout.orientation, .vertical)
@@ -51,9 +51,9 @@ final class FloatingWindowTests: XCTestCase {
     func testMovingCardsAndStats() {
         var layout: FloatingWindowLayout = FloatingWindowLayout().normalized(fanIDs: [0])
         layout.moveCard(.fan(id: 0), before: .cpu)
-        XCTAssertEqual(layout.cards.map({ $0.kind }), [.fan(id: 0), .cpu, .gpu])
+        XCTAssertEqual(layout.cards.map({ $0.kind }), [.fan(id: 0), .cpu, .gpu, .internalDisk, .externalDisk])
         layout.moveCard(.fan(id: 0), before: nil)
-        XCTAssertEqual(layout.cards.map({ $0.kind }), [.cpu, .gpu, .fan(id: 0)])
+        XCTAssertEqual(layout.cards.map({ $0.kind }), [.cpu, .gpu, .internalDisk, .externalDisk, .fan(id: 0)])
         
         layout.moveStat(.cpuAverage, before: .cpuTemperature, kind: .cpu)
         XCTAssertEqual(layout.cards[0].stats.first?.stat, .cpuAverage)
@@ -73,9 +73,32 @@ final class FloatingWindowTests: XCTestCase {
         let json: String = #"{"orientation": "sideways", "cards": [{"kind": {"cpu": {}}, "isVisible": true, "stats": [{"stat": "cpuFuture", "isVisible": true}]}]}"#
         let layout: FloatingWindowLayout = try JSONDecoder().decode(FloatingWindowLayout.self, from: Data(json.utf8))
         XCTAssertEqual(layout.orientation, .vertical)
-        XCTAssertEqual(layout.cards.map({ $0.kind }), [.cpu, .gpu])
+        XCTAssertEqual(layout.cards.map({ $0.kind }), [.cpu, .gpu, .internalDisk, .externalDisk])
     }
     
+    func testDiskCardsAreOptionalAndFollowMountedDrives() {
+        var settings = FannySettings(locale: locale)
+        var layout = settings.floatingWindowLayout.normalized(fanIDs: [])
+        let drives = [DiskSample(name: "Internal SSD", external: false, degrees: 43),
+                      DiskSample(name: "Backup", external: true, degrees: 51)]
+        func titles(_ samples: [DiskSample]) -> [String] {
+            settings.floatingWindowLayout = layout
+            return FloatingWindowContent(snapshot: nil, settings: settings, locale: locale, disks: samples).cards.map { $0.title }
+        }
+        XCTAssertEqual(titles(drives), ["CPU", "GPU"])
+        layout.setCardVisible(true, kind: .externalDisk)
+        XCTAssertEqual(titles(drives), ["CPU", "GPU", "Backup"])
+        layout.setCardVisible(true, kind: .internalDisk)
+        XCTAssertEqual(titles(drives), ["CPU", "GPU", "Internal SSD", "Backup"])
+        XCTAssertEqual(titles([drives[0]]), ["CPU", "GPU", "Internal SSD"])
+    }
+
+    func testSMARTTemperatureParsing() {
+        XCTAssertEqual(DriveTemperature.parse(Data(#"{"temperature":{"current":47}}"#.utf8)), 47)
+        XCTAssertNil(DriveTemperature.parse(Data(#"{"temperature":{"current":255}}"#.utf8)))
+        XCTAssertNil(DriveTemperature.parse(Data("{}".utf8)))
+    }
+
     // MARK: - Reading
     func testOnlyShownTemperaturesAreRead() {
         var settings: FannySettings = FannySettings(locale: locale)

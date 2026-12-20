@@ -199,6 +199,29 @@ final class FloatingWindowViewController: ViewController {
         return CGSize(width: (cardsSize.width + padding).rounded(.up), height: (cardsSize.height + padding).rounded(.up))
     }
     
+    private var disks: [DiskSample] = []
+    private var nextScan = Date.distantPast
+    private var scanning = false
+
+    private func pollDisks(_ settings: FannySettings) {
+        guard settings.showsFloatingWindow, !scanning, Date() >= nextScan else { return }
+        let kinds = settings.floatingWindowLayout.visibleCards(fanIDs: []).map(\.kind)
+        let local = kinds.contains(.internalDisk)
+        let external = kinds.contains(.externalDisk)
+        guard local || external else { return }
+        scanning = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let samples = DiskSample.scan(local: local, external: external)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.scanning = false
+                self.nextScan = Date().addingTimeInterval(30)
+                self.disks = samples
+                self.update()
+            }
+        }
+    }
+
     // MARK: - Update
     /// Rebuilds the cards when the layout changed, and otherwise only updates their values.
     func update() {
@@ -214,7 +237,8 @@ final class FloatingWindowViewController: ViewController {
         
         lastSettings = settings
         lastSnapshotDate = snapshot?.capturedDate
-        let content: FloatingWindowContent = FloatingWindowContent(snapshot: snapshot, settings: settings)
+        pollDisks(settings)
+        let content: FloatingWindowContent = FloatingWindowContent(snapshot: snapshot, settings: settings, disks: disks)
         guard content != lastContent || settings.temperatureUnit != lastUnit else { return }
         
         if let lastContent: FloatingWindowContent = lastContent, FloatingWindowViewController.hasSameLayout(lastContent, content), settings.temperatureUnit == lastUnit {

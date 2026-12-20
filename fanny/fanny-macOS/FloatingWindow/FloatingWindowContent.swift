@@ -8,6 +8,7 @@
 
 import Foundation
 import SFSafeSymbols
+import IOKit
 
 /// The cards and rows the floating window draws, built from the layout and the latest snapshot so the view only lays them out.
 struct FloatingWindowContent: Equatable {
@@ -77,15 +78,25 @@ struct FloatingWindowContent: Equatable {
     }
     
     /// Fan cards appear once a read finds the fans, so a Mac without fans never shows one.
-    init(snapshot: ReadingsSnapshot?, settings: FannySettings, locale: Locale = Locale.current) {
+    init(snapshot: ReadingsSnapshot?, settings: FannySettings, locale: Locale = Locale.current, disks: [DiskSample] = []) {
         let fans: [FanReading] = snapshot?.fanStatus == ReadingsSnapshot.FanStatus.fans ? (snapshot?.fans ?? []) : []
         let layoutCards: [FloatingWindowLayout.Card] = settings.floatingWindowLayout.visibleCards(fanIDs: fans.map({ $0.id }))
         
         orientation = settings.floatingWindowLayout.orientation
-        cards = layoutCards.map({ card in
+        cards = layoutCards.flatMap({ card -> [Card] in
+            if card.kind == .internalDisk || card.kind == .externalDisk {
+                return disks.filter { $0.external == (card.kind == .externalDisk) }.map { disk in
+                    let temperature = disk.degrees.map { TemperatureReading(celsius: Double($0)) }
+                    let label = Self.title(for: FloatingWindowLayout.Stat.diskTemperature)
+                    let value = ReadingFormatter.temperatureText(temperature, unit: settings.temperatureUnit, style: .compact, locale: locale)
+                    let spoken = ReadingFormatter.spokenTemperatureText(temperature, unit: settings.temperatureUnit, style: .compact, locale: locale)
+                    let row = Row(stat: .diskTemperature, title: label, style: .value(value), spokenText: label + ", " + spoken)
+                    return Card(kind: card.kind, title: disk.name, symbol: Self.symbol(for: card.kind), rows: [row])
+                }
+            }
             let fan: FanReading? = fans.first(where: { FloatingWindowLayout.CardKind.fan(id: $0.id) == card.kind })
             let rows: [Row] = card.visibleStats.map({ FloatingWindowContent.row(for: $0, fan: fan, snapshot: snapshot, settings: settings, locale: locale) })
-            return Card(kind: card.kind, title: FloatingWindowContent.title(for: card.kind, settings: settings), symbol: FloatingWindowContent.symbol(for: card.kind), rows: rows, isTurnedOff: FloatingWindowContent.isTurnedOff(card.kind, settings: settings))
+            return [Card(kind: card.kind, title: FloatingWindowContent.title(for: card.kind, settings: settings), symbol: FloatingWindowContent.symbol(for: card.kind), rows: rows, isTurnedOff: FloatingWindowContent.isTurnedOff(card.kind, settings: settings))]
         })
     }
     
@@ -98,7 +109,7 @@ struct FloatingWindowContent: Equatable {
             isTurnedOff = settings.showsCPUTemperature == false
         case .gpu:
             isTurnedOff = settings.showsGPUTemperature == false
-        case .fan:
+        case .internalDisk, .externalDisk, .fan:
             isTurnedOff = false
         }
         
@@ -112,7 +123,7 @@ struct FloatingWindowContent: Equatable {
         let spokenValue: String
         
         switch stat {
-        case .cpuTemperature, .cpuAverage, .cpuHottest, .cpuDie, .gpuTemperature, .gpuAverage, .gpuHottest:
+        case .diskTemperature, .cpuTemperature, .cpuAverage, .cpuHottest, .cpuDie, .gpuTemperature, .gpuAverage, .gpuHottest:
             let temperature: TemperatureReading? = FloatingWindowContent.temperature(for: stat, snapshot: snapshot, settings: settings)
             style = Row.Style.value(ReadingFormatter.temperatureText(temperature, unit: settings.temperatureUnit, style: .compact, locale: locale))
             spokenValue = ReadingFormatter.spokenTemperatureText(temperature, unit: settings.temperatureUnit, style: .compact, locale: locale)
@@ -168,6 +179,8 @@ struct FloatingWindowContent: Equatable {
         let title: String
         
         switch kind {
+        case .internalDisk: title = String(localized: "Internal SSD")
+        case .externalDisk: title = String(localized: "External Drives")
         case .cpu:
             title = ReadingFormatter.cpuTitle
         case .gpu:
@@ -183,7 +196,8 @@ struct FloatingWindowContent: Equatable {
     static var cardSymbols: [SFSymbol] {
         let kinds: [FloatingWindowLayout.CardKind] = [FloatingWindowLayout.CardKind.fan(id: 0),
                                                       FloatingWindowLayout.CardKind.cpu,
-                                                      FloatingWindowLayout.CardKind.gpu,]
+                                                      FloatingWindowLayout.CardKind.gpu,
+                                                      .internalDisk, .externalDisk,]
         return kinds.map({ symbol(for: $0) })
     }
     
@@ -191,6 +205,8 @@ struct FloatingWindowContent: Equatable {
         let symbol: SFSymbol
         
         switch kind {
+        case .internalDisk: symbol = .internaldrive
+        case .externalDisk: symbol = .externaldrive
         case .cpu:
             symbol = .cpu
         case .gpu:
@@ -206,7 +222,7 @@ struct FloatingWindowContent: Equatable {
         let title: String
         
         switch stat {
-        case .cpuTemperature, .gpuTemperature:
+        case .diskTemperature, .cpuTemperature, .gpuTemperature:
             title = String(localized: "Temperature", comment: "Floating window and its Settings: a card's temperature, using the sensor chosen in the Sensors pane.")
         case .cpuDie:
             title = String(localized: "Die", comment: "Settings pop-up item: the CPU die temperature sensor.")
@@ -227,5 +243,101 @@ struct FloatingWindowContent: Equatable {
         }
         
         return title
+    }
+}
+
+// MARK: - Drive temperatures
+
+enum DriveTemperature {
+    private struct Report: Decodable {
+        struct Sensor: Decodable { let current: Int }
+        let temperature: Sensor
+    }
+
+    static func parse(_ data: Data) -> Int? {
+        guard let value = try? JSONDecoder().decode(Report.self, from: data).temperature.current,
+              (-40...150).contains(value) else { return nil }
+        return value
+    }
+
+    // Resolve the same physical storage driver used by the throughput sampler.
+    static func device(_ id: UInt64) -> String? {
+        let driver = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(id))
+        guard driver != 0 else { return nil }
+        defer { IOObjectRelease(driver) }
+        var media: io_registry_entry_t = 0
+        guard IORegistryEntryGetChildEntry(driver, kIOServicePlane, &media) == KERN_SUCCESS else { return nil }
+        defer { IOObjectRelease(media) }
+        guard let name = IORegistryEntryCreateCFProperty(media, "BSD Name" as CFString,
+            kCFAllocatorDefault, 0)?.takeRetainedValue() as? String,
+            name.range(of: "^disk[0-9]+$", options: .regularExpression) != nil else { return nil }
+        return "/dev/" + name
+    }
+
+    static func read(_ ids: Set<UInt64>) -> [UInt64: Int] {
+        guard let tool = ["/opt/homebrew/bin/smartctl", "/usr/local/bin/smartctl", "/opt/local/bin/smartctl"]
+            .first(where: FileManager.default.isExecutableFile(atPath:)) else { return [:] }
+        var result: [UInt64: Int] = [:]
+        for id in ids {
+            guard let path = device(id) else { continue }
+            let process = Process()
+            let pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: tool)
+            process.arguments = ["-n", "standby", "-j", "-A", path]
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            do { try process.run() } catch { continue }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) {
+                if process.isRunning { process.terminate() }
+            }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            if device(id) == path { result[id] = parse(data) }
+        }
+        return result
+    }
+}
+
+struct DiskSample {
+    let name: String
+    let external: Bool
+    let degrees: Int?
+
+    static func scan(local: Bool, external: Bool) -> [DiskSample] {
+        var drives: [(String, Bool, UInt64)] = []
+        if local, let id = driverID() { drives.append((String(localized: "Internal SSD"), false, id)) }
+        if external {
+            let keys: Set<URLResourceKey> = [.volumeIsLocalKey, .volumeIsInternalKey, .volumeNameKey]
+            let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys), options: .skipHiddenVolumes) ?? []
+            for url in urls.sorted(by: { $0.path < $1.path }) where url.path.hasPrefix("/Volumes/") {
+                guard let info = try? url.resourceValues(forKeys: keys),
+                      info.volumeIsLocal == true, info.volumeIsInternal == false,
+                      let id = driverID(path: url.path), !drives.contains(where: { $0.2 == id }) else { continue }
+                drives.append((info.volumeName ?? url.lastPathComponent, true, id))
+            }
+        }
+        let readings = DriveTemperature.read(Set(drives.map { $0.2 }))
+        return drives.map { DiskSample(name: $0.0, external: $0.1, degrees: readings[$0.2]) }
+    }
+
+    private static func driverID(path: String = "/System/Volumes/Data") -> UInt64? {
+        var fs = statfs()
+        guard statfs(path, &fs) == 0 else { return nil }
+        let device = withUnsafeBytes(of: fs.f_mntfromname) {
+            String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+        }
+        guard device.hasPrefix("/dev/"),
+              let match = IOBSDNameMatching(kIOMainPortDefault, 0, String(device.dropFirst(5))) else { return nil }
+        var entry = IOServiceGetMatchingService(kIOMainPortDefault, match)
+        while entry != 0 {
+            let current = entry
+            defer { IOObjectRelease(current) }
+            if IOObjectConformsTo(current, "IOBlockStorageDriver") != 0 {
+                var id: UInt64 = 0
+                return IORegistryEntryGetRegistryEntryID(current, &id) == KERN_SUCCESS ? id : nil
+            }
+            guard IORegistryEntryGetParentEntry(current, kIOServicePlane, &entry) == KERN_SUCCESS else { break }
+        }
+        return nil
     }
 }
