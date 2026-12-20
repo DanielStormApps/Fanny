@@ -18,6 +18,7 @@ struct FloatingWindowLayout: Codable, Equatable {
     
     /// A card's reading source. Fan cards follow the SMC fan index, starting at 0.
     enum CardKind: Codable, Hashable {
+        case internalDisk, externalDisk
         case cpu
         case gpu
         case fan(id: Int)
@@ -27,6 +28,8 @@ struct FloatingWindowLayout: Codable, Equatable {
             let id: String
             
             switch self {
+            case .internalDisk: id = "internalDisk"
+            case .externalDisk: id = "externalDisk"
             case .cpu:
                 id = "cpu"
             case .gpu:
@@ -43,6 +46,7 @@ struct FloatingWindowLayout: Codable, Equatable {
             let stats: [Stat]
             
             switch self {
+            case .internalDisk, .externalDisk: stats = [.diskTemperature]
             case .cpu:
                 stats = [Stat.cpuTemperature,
                          Stat.cpuAverage,
@@ -71,6 +75,7 @@ struct FloatingWindowLayout: Codable, Equatable {
     
     /// One value a card can show. The CPU and GPU Temperature stats follow the mode chosen in the Sensors pane.
     enum Stat: String, Codable, CaseIterable {
+        case diskTemperature
         case cpuTemperature
         case cpuAverage
         case cpuHottest
@@ -118,7 +123,7 @@ struct FloatingWindowLayout: Codable, Equatable {
             let value: String
             
             switch self {
-            case .cpuTemperature, .gpuTemperature: value = "temp"
+            case .diskTemperature, .cpuTemperature, .gpuTemperature: value = "temp"
             case .cpuDie: value = "die"
             case .cpuHottest, .gpuHottest: value = "hot"
             case .cpuAverage, .gpuAverage: value = "avg"
@@ -216,9 +221,11 @@ struct FloatingWindowLayout: Codable, Equatable {
             normalizedCards.insert(Card(kind: kind), at: lastFanIndex.map({ $0 + 1 }) ?? 0)
         }
         
-        for kind in [CardKind.cpu, CardKind.gpu] where seenKinds.contains(kind) == false {
+        for kind in [CardKind.cpu, CardKind.gpu, CardKind.internalDisk, CardKind.externalDisk] where seenKinds.contains(kind) == false {
             seenKinds.insert(kind)
-            normalizedCards.append(Card(kind: kind))
+            var card = Card(kind: kind)
+            if kind == .internalDisk || kind == .externalDisk { card.isVisible = false }
+            normalizedCards.append(card)
         }
         
         return FloatingWindowLayout(orientation: orientation, cards: normalizedCards)

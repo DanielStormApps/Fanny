@@ -325,7 +325,7 @@ final class FloatingWindowCardView: NSView {
         let sampleText: String
         
         switch stat {
-        case .cpuTemperature, .cpuAverage, .cpuHottest, .cpuDie, .gpuTemperature, .gpuAverage, .gpuHottest:
+        case .diskTemperature, .cpuTemperature, .cpuAverage, .cpuHottest, .cpuDie, .gpuTemperature, .gpuAverage, .gpuHottest:
             // Above any real reading in every unit, so a hot Mac never widens the card.
             sampleText = ReadingFormatter.temperatureText(TemperatureReading(celsius: 188.0), unit: unit, style: .compact)
         case .fanSpeed, .fanSpeedBar, .fanTarget, .fanMinimum, .fanMaximum:

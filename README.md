@@ -36,3 +36,9 @@ The app is not sandboxed, because it reads the SMC through IOKit. The widget ext
 #### License
 
 [MIT license](LICENSE)
+
+### Optional drive temperatures
+
+In Settings → Floating Window, enable **Internal SSD** or **External Drives**. These cards use the optional smartmontools utility (`brew install smartmontools`). Fanny checks for `smartctl` in the standard Homebrew and MacPorts locations and reads SMART data about every 30 seconds while the window is visible. No administrator prompt is required.
+
+The external setting groups connected drives together. Volumes on the same physical drive share one card. A dash means the utility or a temperature reading is unavailable. Some USB enclosures do not expose SMART data.
